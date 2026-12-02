@@ -12,8 +12,10 @@ Apache-2.0. Repo: github.com/Calab/atari-disk.
   explain cargo steps plainly. Uses VS Code on Ubuntu.
 - Commit only when asked; end messages with the Co-Authored-By line. Never
   push: Steve pushes himself. `gh` is not installed.
-- Files for Steve to review go in this project's `tmp/` (git-ignored), not
-  the session scratchpad.
+- `private/` (git-ignored) holds what we keep but don't publish: notes,
+  plans, tools. Files for Steve to review go there, not in the session
+  scratchpad. `private/tmp/` is scratch: one-off tests, screenshots, test
+  disks. There is no `tmp/` in the project root.
 - CI must pass `cargo fmt --check`, `cargo clippy --all-targets -- -D
   warnings` and `cargo test`.
 - No dependencies unless there's a strong reason.

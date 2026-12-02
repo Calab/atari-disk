@@ -555,12 +555,12 @@ fn samples_is_bootable() {
     }
 }
 
-/// Disks for Steve to check in AltirraSDL, written to `tmp/altirra/`.
+/// Disks for Steve to check in AltirraSDL, written to `private/tmp/altirra/`.
 /// Run with: cargo test --test samples -- --ignored make_test_disks
 #[test]
 #[ignore]
 fn make_test_disks() {
-    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/altirra");
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("private/tmp/altirra");
     std::fs::create_dir_all(&out).unwrap();
     let save = |vol: &Volume, file: &str| {
         std::fs::write(out.join(file), vol.image().to_bytes()).unwrap();
