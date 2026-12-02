@@ -91,6 +91,25 @@ and from ASCII.
 Not covered: copying files (read, then write), undeleting, and image
 formats other than ATR and XFD (DCM, ATX, PRO).
 
+## Running the examples and tests
+
+Short examples, in `examples/`, each a complete program:
+
+```sh
+cargo run --example ls -- GAMES.ATR                    # list a disk and check it
+cargo run --example extract -- GAMES.ATR PACMAN.COM p.com  # read a file
+cargo run --example add -- GAMES.ATR HELLO.COM hello.com   # write a file
+cargo run --example sectors -- GAMES.ATR 360           # look at a sector
+cargo run --example new-disk -- NEW.ATR dos2           # make a new disk
+```
+
+And:
+
+```sh
+cargo test                            # the tests
+cargo doc --open                      # the documentation
+```
+
 ## Documentation
 
 Every public type and call is documented, most with examples:

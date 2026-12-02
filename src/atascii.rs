@@ -26,6 +26,14 @@ pub const EOL: u8 = 0x9B;
 /// `\n` becomes the ATASCII end of line (`$9B`). Fails with
 /// [`Error::BadName`] on a character ATASCII doesn't have: anything that
 /// isn't printable ASCII, and `` ` ``, `{`, `}` and `~`.
+///
+/// ```
+/// use atari_disk::atascii::ascii_to_atascii;
+///
+/// assert_eq!(ascii_to_atascii("HELLO\n")?, [b'H', b'E', b'L', b'L', b'O', 0x9B]);
+/// assert!(ascii_to_atascii("~").is_err());
+/// # Ok::<(), atari_disk::Error>(())
+/// ```
 pub fn ascii_to_atascii(text: &str) -> Result<Vec<u8>> {
     text.chars()
         .map(|c| match c {
@@ -40,6 +48,13 @@ pub fn ascii_to_atascii(text: &str) -> Result<Vec<u8>> {
 
 /// ATASCII bytes as ASCII text, for showing: the end of line (`$9B`)
 /// becomes `\n`, and every character ASCII doesn't have becomes `?`.
+///
+/// ```
+/// use atari_disk::atascii::atascii_to_ascii;
+///
+/// assert_eq!(atascii_to_ascii(&[b'H', b'I', 0x9B]), "HI\n");
+/// assert_eq!(atascii_to_ascii(&[0x01]), "?"); // a graphics character
+/// ```
 pub fn atascii_to_ascii(bytes: &[u8]) -> String {
     bytes
         .iter()

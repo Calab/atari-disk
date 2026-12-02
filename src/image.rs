@@ -36,7 +36,17 @@ pub enum Density {
 }
 
 /// A disk's sectors, in memory. Changes are made here and written out
-/// with [`DiskImage::to_bytes`].
+/// with [`DiskImage::to_bytes`]. Sectors are numbered from 1.
+///
+/// ```
+/// use atari_disk::{Container, DiskImage};
+///
+/// let mut image = DiskImage::new(Container::Atr, 128, 720)?;
+/// image.write_sector(1, &[0x55; 128])?;
+/// assert_eq!(image.sector(1)?[0], 0x55);
+/// assert_eq!(image.to_bytes().len(), 16 + 720 * 128); // header + sectors
+/// # Ok::<(), atari_disk::Error>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiskImage {
     container: Container,
