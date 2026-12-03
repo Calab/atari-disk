@@ -68,7 +68,7 @@ mod names;
 mod sparta;
 mod volume;
 
-pub use check::{Problem, SectorUse};
+pub use check::{Problem, SectorUse, Severity};
 pub use dos2::{Dos2, Entry as Dos2Entry};
 pub use error::{Error, Result};
 pub use image::{Container, Density, DiskImage};

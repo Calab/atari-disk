@@ -2,16 +2,28 @@
 //!
 //! ```text
 //! cargo run --example ls -- GAMES.ATR
+//! cargo run --example ls -- GAMES.ATR -s    # strict: report irregularities too
 //! ```
 //!
 //! Shows the image and its file system, every directory and file with its
-//! size, date and flags, and any problems `validate` finds.
+//! size, date and flags, and any problems `validate` finds (with `-s`,
+//! `validate_strict`: the oddities the DOS puts up with as well as the
+//! damage).
 
-use atari_disk::{DiskImage, FileSystem, Volume};
+use atari_disk::{DiskImage, FileSystem, Severity, Volume};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let Some(path) = std::env::args().nth(1) else {
-        eprintln!("usage: cargo run --example ls -- DISK.ATR");
+    let mut strict = false;
+    let mut path = None;
+    for arg in std::env::args().skip(1) {
+        if arg == "-s" {
+            strict = true;
+        } else {
+            path = Some(arg);
+        }
+    }
+    let Some(path) = path else {
+        eprintln!("usage: cargo run --example ls -- DISK.ATR [-s]");
         std::process::exit(2);
     };
     let image = DiskImage::from_bytes(&std::fs::read(&path)?)?;
@@ -46,13 +58,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!();
     list(&vol, b"", 0)?;
 
-    let problems = vol.validate()?;
+    let problems = if strict {
+        vol.validate_strict()?
+    } else {
+        vol.validate()?
+    };
     println!();
     if problems.is_empty() {
         println!("No problems found.");
     }
     for problem in problems {
-        println!("Problem: {problem}");
+        let kind = match problem.severity() {
+            Severity::Damage => "Problem",
+            _ => "Irregularity",
+        };
+        println!("{kind}: {problem}");
     }
     Ok(())
 }

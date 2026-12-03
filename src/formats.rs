@@ -239,3 +239,21 @@
 //! first. This crate makes new names by those rules, but finds existing
 //! files by their exact stored bytes, so even files with odd names (as
 //! some old disks have) can be read, renamed and deleted.
+//!
+//! # Damage and irregularities
+//! [`crate::Volume::validate`] reports **damage**: what makes the real DOS lose
+//! a file. [`crate::Volume::validate_strict`] reports the **irregularities** too,
+//! which the DOS puts up with. Each was tried on a real DOS 2.0S, run in
+//! AltirraSDL (headless, driven from a script): a work disk with the fault in
+//! drive 2, and BASIC saving a file to it.
+//!
+//! | Problem | DOS 2.0S | Grade |
+//! |---|---|---|
+//! | A sector a file uses is marked free, or two files share one | it hands the sector to a new file and overwrites the old one | damage |
+//! | A chain or directory can't be followed | the file can't be read | damage |
+//! | Sectors marked in use that nothing uses | saves work as usual; the space is lost until the bitmap is rebuilt | irregularity |
+//! | The free count disagrees with the bitmap (too low: 0 with the bitmap free) | saves work: it goes by the bitmap, and the count is only for the directory listing | irregularity |
+//! | The free count is too high (100 with nothing free in the bitmap) | `ERROR 162` (disk full): the bitmap decides | irregularity |
+//!
+//! The same grading is used for MyDOS (the same VTOC) and for SpartaDOS (its
+//! bitmap and free count); it wasn't tried on a real SpartaDOS.

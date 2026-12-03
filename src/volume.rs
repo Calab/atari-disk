@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use crate::atascii::atascii_to_ascii;
-use crate::check::{self, Problem, SectorUse};
+use crate::check::{self, Problem, SectorUse, Severity};
 use crate::dos2::{self, Dos2};
 use crate::error::{Error, Result};
 use crate::image::{Container, DiskImage};
@@ -1168,23 +1168,46 @@ impl Volume {
         Ok(self.check()?.0)
     }
 
-    /// Check the whole disk, changing nothing: every file and directory
-    /// can be followed, no sector is claimed twice, the bitmap marks
-    /// exactly the sectors in use, and the free count matches it. An
-    /// empty list means the disk is sound. Fails only if the file system
-    /// can't be read at all.
+    /// Check the whole disk, changing nothing, and report its **damage**: what
+    /// makes the real DOS lose a file. Every file and directory can be followed
+    /// to its end, no sector is claimed twice, and no sector in use is marked
+    /// free in the bitmap. Things that are merely unusual, which the DOS puts up
+    /// with, are left out: [`Volume::validate_strict`] has those too, and
+    /// [`Problem::severity`] says which is which. An empty list means the disk
+    /// is sound. Fails only if the file system can't be read at all.
     ///
     /// ```
     /// use atari_disk::{Container, Layout, Volume};
     ///
     /// let vol = Volume::format(Layout::Dos2Single, Container::Atr)?;
     /// for problem in vol.validate()? {
-    ///     println!("{problem}"); // e.g. "sector 7 is marked free but belongs to file DOS.SYS"
+    ///     println!("{problem}"); // e.g. "sector 100 is marked free but belongs to file GAME"
     /// }
     /// assert!(vol.validate()?.is_empty());
     /// # Ok::<(), atari_disk::Error>(())
     /// ```
     pub fn validate(&self) -> Result<Vec<Problem>> {
+        Ok(self
+            .validate_strict()?
+            .into_iter()
+            .filter(|p| p.severity() == Severity::Damage)
+            .collect())
+    }
+
+    /// Like [`Volume::validate`], but reports everything unusual about the
+    /// disk, not only the damage: the [`Severity::Irregularity`] problems too,
+    /// which the real DOS copes with: sectors marked in use that nothing uses
+    /// (lost space) and a free count that doesn't match the bitmap (DOS 2 goes
+    /// by the bitmap). Each problem says which it is.
+    ///
+    /// ```
+    /// use atari_disk::{Container, Layout, Volume};
+    ///
+    /// let vol = Volume::format(Layout::Dos2Single, Container::Atr)?;
+    /// assert!(vol.validate_strict()?.is_empty());
+    /// # Ok::<(), atari_disk::Error>(())
+    /// ```
+    pub fn validate_strict(&self) -> Result<Vec<Problem>> {
         Ok(self.check()?.1)
     }
 
@@ -1659,7 +1682,7 @@ mod tests {
         }
         let marked = (0..=total).filter(|&n| fs.is_free(n)).count() as u32;
         assert_eq!(marked, fs.free_sectors());
-        assert_eq!(vol.validate().unwrap(), []);
+        assert_eq!(vol.validate_strict().unwrap(), []);
     }
 
     #[test]
@@ -2157,7 +2180,7 @@ mod tests {
         let pac = fs.find("PAC").unwrap();
         assert_eq!(pac.index, 2);
         assert!(!pac.damaged);
-        assert_eq!(vol.validate().unwrap(), []);
+        assert_eq!(vol.validate_strict().unwrap(), []);
         // A directory with what's in it.
         vol.write("GAMES>OLD>X", b"x", None).unwrap();
         vol.move_to("GAMES>OLD", "").unwrap();
@@ -2183,7 +2206,7 @@ mod tests {
         vol.delete("TOP").unwrap();
         assert_eq!(vol.free_sectors(), 708);
         assert!(vol.list("").unwrap().is_empty());
-        assert_eq!(vol.validate().unwrap(), []);
+        assert_eq!(vol.validate_strict().unwrap(), []);
         // MyDOS keeps no dates.
         assert!(matches!(
             vol.set_timestamp("X", None),
@@ -2254,7 +2277,7 @@ mod tests {
         vtoc[10] |= 0x80 >> 6;
         image.write_sector(360, &vtoc).unwrap();
         let vol = Volume::open(image).unwrap();
-        let problems = vol.validate().unwrap();
+        let problems = vol.validate_strict().unwrap();
         let has = |p: &Problem| problems.contains(p);
         // DOS 2's file numbers show B's chain is A's.
         assert!(
@@ -2282,6 +2305,21 @@ mod tests {
         for p in &problems {
             assert!(!p.to_string().is_empty());
         }
+        // Only the damage is in validate(): a lost sector and a wrong free count
+        // are irregularities, which DOS 2 puts up with.
+        let damage = vol.validate().unwrap();
+        assert!(!damage.contains(&Problem::Unowned { sector: 5 }));
+        assert!(
+            !damage
+                .iter()
+                .any(|p| matches!(p, Problem::FreeCount { .. }))
+        );
+        assert!(damage.iter().any(|p| matches!(p, Problem::Damaged { .. })));
+        assert!(
+            damage
+                .iter()
+                .any(|p| matches!(p, Problem::MarkedFree { .. }))
+        );
 
         // SpartaDOS: G's entry points at F's sector map, so both claim
         // its sectors, and G's own are lost.
@@ -2294,7 +2332,7 @@ mod tests {
         let at = g.index as usize * 23 + 1;
         dir[at..at + 2].copy_from_slice(&f.map.to_le_bytes());
         vol.write_sector(6, &dir).unwrap();
-        let problems = vol.validate().unwrap();
+        let problems = vol.validate_strict().unwrap();
         assert!(
             problems.contains(&Problem::Shared {
                 sector: u32::from(f.map),
@@ -2315,11 +2353,172 @@ mod tests {
         let mut sector = vol.read_sector(map).unwrap().to_vec();
         sector[4..6].copy_from_slice(&9000u16.to_le_bytes());
         vol.write_sector(map, &sector).unwrap();
-        let problems = vol.validate().unwrap();
+        let problems = vol.validate_strict().unwrap();
         assert!(
             matches!(&problems[..], [Problem::Damaged { path, .. }, ..] if path == b"F"),
             "{problems:?}"
         );
+    }
+
+    #[test]
+    fn every_layout_formats_saves_and_reopens() {
+        for (layout, container) in [
+            (Layout::Dos2Single, Container::Atr),
+            (Layout::Dos2Single, Container::Xfd),
+            (Layout::Dos2Double, Container::Atr),
+            (Layout::Dos25Enhanced, Container::Atr),
+            (Layout::SpartaSingle, Container::Atr),
+            (Layout::SpartaEnhanced, Container::Atr),
+            (Layout::SpartaDouble, Container::Atr),
+            (
+                Layout::SpartaCustom {
+                    sectors: 1440,
+                    sector_size: 256,
+                },
+                Container::Atr,
+            ),
+            (Layout::MyDosSingle, Container::Atr),
+            (Layout::MyDosEnhanced, Container::Atr),
+            (Layout::MyDosDouble, Container::Atr),
+            (
+                Layout::MyDosCustom {
+                    sectors: 2000,
+                    sector_size: 256,
+                },
+                Container::Atr,
+            ),
+        ] {
+            let mut vol = Volume::format(layout, container).unwrap();
+            // Saved as a file and opened again, as a program would.
+            let again = |vol: &Volume| {
+                let bytes = vol.image().to_bytes();
+                Volume::open(DiskImage::from_bytes(&bytes).unwrap()).unwrap()
+            };
+            let fresh = again(&vol);
+            assert_eq!(fresh.file_system(), layout.file_system(), "{layout:?}");
+            assert_eq!(fresh.free_sectors(), vol.free_sectors(), "{layout:?}");
+            assert!(fresh.validate_strict().unwrap().is_empty(), "{layout:?}");
+            // Files (and a directory where the DOS has them), then saved again.
+            vol.write("HELLO.TXT", &[1; 700], None).unwrap();
+            vol.write("TWO", b"two", None).unwrap();
+            if vol.features().directories {
+                vol.make_dir("SUB", None).unwrap();
+                vol.write("SUB>INNER", &[2; 300], None).unwrap();
+            }
+            let second = again(&vol);
+            assert_eq!(second.file_system(), layout.file_system(), "{layout:?}");
+            assert_eq!(
+                second.read("HELLO.TXT").unwrap(),
+                vec![1; 700],
+                "{layout:?}"
+            );
+            assert_eq!(second.free_sectors(), vol.free_sectors(), "{layout:?}");
+            assert!(second.validate_strict().unwrap().is_empty(), "{layout:?}");
+            assert_eq!(second.image(), vol.image(), "{layout:?}");
+        }
+    }
+
+    #[test]
+    fn a_refused_change_changes_nothing() {
+        for layout in [
+            Layout::Dos2Single,
+            Layout::SpartaSingle,
+            Layout::MyDosSingle,
+        ] {
+            let mut vol = Volume::format(layout, Container::Atr).unwrap();
+            vol.write("A", &[1; 300], None).unwrap();
+            vol.write("B", b"x", None).unwrap();
+            vol.write("LOCKED", b"y", None).unwrap();
+            vol.lock("LOCKED").unwrap();
+            let before = vol.image().clone();
+            let big = vec![0; 1_000_000];
+            // Every kind of change, each refused.
+            type Change<'a> = Box<dyn Fn(&mut Volume) -> Result<()> + 'a>;
+            let mut changes: Vec<(&str, Change)> = vec![
+                (
+                    "a name that is there",
+                    Box::new(|v| v.write("A", b"y", None)),
+                ),
+                (
+                    "a bad name",
+                    Box::new(|v| v.write("1BAD NAME!", b"y", None)),
+                ),
+                ("a file too big", Box::new(|v| v.write("BIG", &big, None))),
+                (
+                    "rename to a name that is there",
+                    Box::new(|v| v.rename("A", "B")),
+                ),
+                ("rename what isn't", Box::new(|v| v.rename("MISSING", "Z"))),
+                (
+                    "rename to a bad name",
+                    Box::new(|v| v.rename("A", "1BAD NAME!")),
+                ),
+                (
+                    "rename a locked file",
+                    Box::new(|v| v.rename("LOCKED", "Z")),
+                ),
+                ("delete what isn't", Box::new(|v| v.delete("MISSING"))),
+                ("delete a locked file", Box::new(|v| v.delete("LOCKED"))),
+                (
+                    "replace a locked file",
+                    Box::new(|v| {
+                        v.set_overwrite(true);
+                        let r = v.write("LOCKED", b"z", None);
+                        v.set_overwrite(false);
+                        r
+                    }),
+                ),
+                ("lock what isn't", Box::new(|v| v.lock("MISSING"))),
+                ("unlock what isn't", Box::new(|v| v.unlock("MISSING"))),
+            ];
+            if vol.features().directories {
+                changes.push(("move what isn't", Box::new(|v| v.move_to("MISSING", "SUB"))));
+                changes.push((
+                    "a file in a directory that isn't there",
+                    Box::new(|v| v.write("NOPE>FILE", b"y", None)),
+                ));
+                changes.push((
+                    "a directory that is there as a file",
+                    Box::new(|v| v.make_dir("A", None)),
+                ));
+            }
+            for (what, change) in changes {
+                assert!(change(&mut vol).is_err(), "{layout:?}: {what} was allowed");
+                assert_eq!(vol.image(), &before, "{layout:?}: {what} changed the disk");
+            }
+            assert!(vol.validate_strict().unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn problems_are_graded_by_what_the_real_dos_does() {
+        use crate::{Problem, Severity};
+        for p in [
+            Problem::MarkedFree {
+                sector: 1,
+                owner: SectorUse::Free,
+            },
+            Problem::Shared {
+                sector: 1,
+                first: SectorUse::Free,
+                second: SectorUse::Free,
+            },
+            Problem::Damaged {
+                path: vec![],
+                why: String::new(),
+            },
+        ] {
+            assert_eq!(p.severity(), Severity::Damage, "{p:?}");
+        }
+        for p in [
+            Problem::Unowned { sector: 1 },
+            Problem::FreeCount {
+                recorded: 1,
+                counted: 2,
+            },
+        ] {
+            assert_eq!(p.severity(), Severity::Irregularity, "{p:?}");
+        }
     }
 
     // ---- Raw volumes, named layouts, features ----
@@ -2499,7 +2698,7 @@ mod tests {
             assert_eq!(vol.image().sector_count(), count);
             assert_eq!(vol.image().sector_size(), size);
             vol.write("A.DAT", &[5; 2000], None).unwrap();
-            assert_eq!(vol.validate().unwrap(), []);
+            assert_eq!(vol.validate_strict().unwrap(), []);
         }
         // SpartaDOS's sector 1 says double-sided: tracks byte $1E.
         let vol = Volume::format(Layout::SpartaDoubleSided, Container::Atr).unwrap();

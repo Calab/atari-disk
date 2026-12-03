@@ -69,8 +69,10 @@ problems found on the disk.
   size up to 65535 sectors (512-byte sectors for SpartaDOS X);
 - make a disk bootable from a DOS disk you supply (no DOS ships with
   the crate), and say whether a disk is set up to boot;
-- validate a disk (bitmap errors, sectors claimed twice, lost sectors,
-  damaged files) and say what every sector holds;
+- validate a disk and say what every sector holds: `validate()` reports the
+  damage (sectors claimed twice or in use but marked free, files that can't
+  be followed) and `validate_strict()` the oddities DOS puts up with too
+  (lost sectors, a free count that disagrees with the bitmap);
 - say what a disk's DOS supports (`features()`), so a program can offer
   only what works.
 

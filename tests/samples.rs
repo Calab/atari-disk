@@ -383,7 +383,7 @@ fn samples_validate() {
             assert!(matches!(vol.validate(), Err(Error::Unsupported(_))));
             continue;
         }
-        let problems = vol.validate().unwrap();
+        let problems = vol.validate_strict().unwrap();
         println!(
             "{name}: {:?}, {} problems",
             vol.file_system(),
@@ -444,7 +444,7 @@ fn bootable_matches_dos() {
         for file in ["DOS.SYS", "DUP.SYS"] {
             assert_eq!(vol.read(file).unwrap(), src.read(file).unwrap(), "{file}");
         }
-        assert_eq!(vol.validate().unwrap(), []);
+        assert_eq!(vol.validate_strict().unwrap(), []);
         // Again: DOS.SYS is there now.
         assert!(matches!(
             vol.make_bootable(&dos),
@@ -481,7 +481,7 @@ fn bootable_matches_dos() {
             vol.read("X32G.DOS").unwrap(),
             theirs.read("X32G.DOS").unwrap()
         );
-        assert_eq!(vol.validate().unwrap(), []);
+        assert_eq!(vol.validate_strict().unwrap(), []);
         // SpartaDOS X disks have no boot file.
         if let Some(sdx) = load("SpartaDOS", "SDX 4.49e Toolkit.atr") {
             let mut vol = Volume::format(Layout::SpartaDouble, Container::Atr).unwrap();
@@ -512,7 +512,7 @@ fn bootable_matches_dos() {
         assert_eq!(u16::from_le_bytes([ours[0x0F], ours[0x10]]), dos.start);
         assert!(dos.big_links());
         assert!(vol.exists("DUP.SYS"));
-        assert_eq!(vol.validate().unwrap(), []);
+        assert_eq!(vol.validate_strict().unwrap(), []);
         let mut small = Volume::format(
             Layout::MyDosCustom {
                 sectors: 2000,
@@ -718,7 +718,7 @@ fn make_test_disks() {
         vol.write("GAMES>STAYS.DAT", &pattern(300), None).unwrap();
         // Moved out of OLD: its sectors get the new file number.
         vol.move_to("GAMES>OLD>MOVED.DAT", "GAMES").unwrap();
-        assert_eq!(vol.validate().unwrap(), []);
+        assert_eq!(vol.validate_strict().unwrap(), []);
         save(&vol, file);
     }
 

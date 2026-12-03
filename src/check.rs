@@ -34,6 +34,23 @@ pub enum SectorUse {
     Unowned,
 }
 
+/// How much a [`Problem`] matters: whether the real DOS loses data or can't
+/// follow a file, or just puts up with an oddity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Severity {
+    /// Something the real DOS can't cope with: it overwrites a file's sectors
+    /// (a sector in use marked free, or claimed by two files) or can't follow
+    /// a file or directory to its end.
+    Damage,
+    /// A departure from what the DOS writes that it puts up with: sectors
+    /// marked in use that nothing uses (lost space), or a free-sector count that
+    /// disagrees with the bitmap, which DOS 2 doesn't use (it trusts the bitmap).
+    /// [`crate::Volume::validate_strict`] reports these; [`crate::Volume::validate`]
+    /// doesn't.
+    Irregularity,
+}
+
 /// A problem [`crate::Volume::validate`] found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -75,6 +92,20 @@ pub enum Problem {
         /// What's wrong, in words.
         why: String,
     },
+}
+
+impl Problem {
+    /// Whether this is [`Severity::Damage`] or only an
+    /// [`Severity::Irregularity`]. DOS 2.0S was asked about each: it writes
+    /// files normally on a disk with lost sectors, or with a free count that is
+    /// too high or too low (it goes by the bitmap, and says the disk is full when
+    /// the bitmap is).
+    pub fn severity(&self) -> Severity {
+        match self {
+            Problem::Unowned { .. } | Problem::FreeCount { .. } => Severity::Irregularity,
+            _ => Severity::Damage,
+        }
+    }
 }
 
 impl fmt::Display for SectorUse {
