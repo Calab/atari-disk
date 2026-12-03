@@ -131,9 +131,9 @@ also read real disk images from `samples/DOS 2/`, `samples/MyDOS/`,
 `samples/LiteDOS/` and `samples/TOP-DOS/`. Those images are
 copyrighted, so they aren't in the repository, and missing folders are
 skipped. `tests/altirra_oracle.rs` replays random changes (writes,
-deletes, renames, locks) on the real DOS 2.0S running in AltirraSDL and
-compares the disks sector for sector; it needs AltirraSDL and a DOS 2.0S
-boot disk that aren't in the repository, so it is ignored unless asked for.
+deletes, renames, locks) on the real DOS 2.0S and MyDOS 4.5 running in
+AltirraSDL and compares the disks sector for sector; it needs AltirraSDL and
+boot disks that aren't in the repository, so it is ignored unless asked for.
 
 ## Licence
 

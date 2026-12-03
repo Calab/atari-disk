@@ -15,7 +15,7 @@
 //! ```
 
 use atari_disk::{Container, Layout, SectorUse, Volume};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 #[derive(Debug, Clone)]
@@ -144,12 +144,11 @@ fn tools() -> Option<Tools> {
         .stdout(Stdio::null())
         .status()
         .is_ok();
-    (python && exe.exists() && script.exists() && dir.join("dos.atr").exists())
-        .then_some(Tools { dir, script })
+    (python && exe.exists() && script.exists()).then_some(Tools { dir, script })
 }
 
 /// Run the ops on the real DOS from this blank disk, and give back the disk.
-fn real(t: &Tools, tag: &str, blank: &[u8], ops: &[Op]) -> Vec<u8> {
+fn real(t: &Tools, tag: &str, dos: &Path, blank: &[u8], ops: &[Op]) -> Vec<u8> {
     let (bas, work, boot) = (
         t.dir.join(format!("{tag}.bas")),
         t.dir.join(format!("{tag}.atr")),
@@ -157,7 +156,7 @@ fn real(t: &Tools, tag: &str, blank: &[u8], ops: &[Op]) -> Vec<u8> {
     );
     std::fs::write(&bas, program(ops)).unwrap();
     std::fs::write(&work, blank).unwrap();
-    std::fs::copy(t.dir.join("dos.atr"), &boot).unwrap();
+    std::fs::copy(dos, &boot).unwrap();
     // (The most it waits: it stops as soon as the program says it is done.)
     let frames = 3000 + 3000 * ops.len();
     let status = Command::new("python3")
@@ -231,19 +230,24 @@ fn seeds() -> std::ops::RangeInclusive<u64> {
     })
 }
 
-#[test]
-#[ignore = "needs AltirraSDL and a DOS 2.0S disk"]
-fn the_writer_matches_the_real_dos_2() {
+/// Replay scenarios on a blank disk of this layout with this DOS booted: the
+/// path is under the crate (a boot disk in `samples/` or `private/tmp/replay/`).
+fn replay(layout: Layout, dos: &str) {
     let Some(t) = tools() else {
-        println!("AltirraSDL, python3 or private/tmp/replay/dos.atr not found: skipped");
+        println!("AltirraSDL or python3 not found: skipped");
         return;
     };
-    let blank = Volume::format(Layout::Dos2Single, Container::Atr).unwrap();
+    let dos = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(dos);
+    if !dos.exists() {
+        println!("{} not found: skipped", dos.display());
+        return;
+    }
+    let blank = Volume::format(layout, Container::Atr).unwrap();
     let mut failures = 0;
     for seed in seeds() {
         let (ops, vol) = scenario(seed, &blank);
-        let tag = format!("s{seed}");
-        let theirs = real(&t, &tag, &blank.image().to_bytes(), &ops);
+        let tag = format!("{layout:?}{seed}");
+        let theirs = real(&t, &tag, &dos, &blank.image().to_bytes(), &ops);
         std::fs::write(
             t.dir.join(format!("{tag}_ours.atr")),
             vol.image().to_bytes(),
@@ -252,10 +256,10 @@ fn the_writer_matches_the_real_dos_2() {
         let theirs = Volume::open(atari_disk::DiskImage::from_bytes(&theirs).unwrap()).unwrap();
         let diff = differences(&vol, &theirs);
         if diff.is_empty() {
-            println!("scenario {seed}: identical ({} ops)", ops.len());
+            println!("{layout:?} scenario {seed}: identical ({} ops)", ops.len());
         } else {
             failures += 1;
-            println!("scenario {seed}: {} sectors differ", diff.len());
+            println!("{layout:?} scenario {seed}: {} sectors differ", diff.len());
             for d in diff.iter().take(4) {
                 println!("  {d}");
             }
@@ -268,4 +272,16 @@ fn the_writer_matches_the_real_dos_2() {
         assert_eq!(vol.validate().unwrap(), [], "{seed}: our disk");
     }
     assert_eq!(failures, 0, "{failures} scenarios differ from the real DOS");
+}
+
+#[test]
+#[ignore = "needs AltirraSDL and a DOS 2.0S disk"]
+fn the_writer_matches_the_real_dos_2() {
+    replay(Layout::Dos2Single, "private/tmp/replay/dos.atr");
+}
+
+#[test]
+#[ignore = "needs AltirraSDL and a MyDOS 4.5 disk"]
+fn the_writer_matches_the_real_mydos() {
+    replay(Layout::MyDosSingle, "samples/MyDOS/SD MyDOS45.atr");
 }
